@@ -14,10 +14,14 @@
  * never a real AI citation.
  *
  * OpenUI renders the result: checks become an OpenUI Lang program
- * (root = CitationScreen(...)) rendered by the official Renderer through
- * a defineComponent + Zod component — see
- * src/components/citation-screen-openui.tsx. ThemeProvider below is just
- * the Intelligent UI theme shell around it.
+ * (root = CitationScreen(header, [cat1, …], [blocker1, …], [fix1, …]))
+ * streamed statement by statement into the official Renderer through a
+ * defineComponent library — see src/lib/citation-openui-library.ts (spec)
+ * and src/components/citation-screen-openui.tsx (renderers + actions).
+ * The @ReAudit action button re-runs run() below; @OpenUrl opens the
+ * audited page; @ToAssistant is recorded visibly (chat backend disabled,
+ * no Gateway key). ThemeProvider below is just the Intelligent UI theme
+ * shell around it.
  */
 
 import { useRef, useState } from "react";
@@ -309,7 +313,14 @@ export default function Page() {
         )}
 
         {state === "success" && result && (
-          <OpenUICitationScreen key={result.url + (result.fetchedAt ?? "")} result={result} />
+          <OpenUICitationScreen
+            key={result.url + (result.fetchedAt ?? "")}
+            result={result}
+            onReAudit={(url) => {
+              setInput(url);
+              void run(url);
+            }}
+          />
         )}
       </main>
     </ThemeProvider>

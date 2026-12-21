@@ -62,32 +62,41 @@ including IPv4-mapped IPv6). 8s timeout per request; bodies capped at
 unbounded. Behind fake-IP DNS (198.18.0.0/15 answers), the real addresses are verified over DNS-over-HTTPS and must be public — the range is never simply allowed. Known residual: DNS-rebinding TOCTOU between validation and
 connect is not fully eliminated without IP pinning — noted, not hidden.
 
-## Where OpenUI actually works
+## OpenUI showcase — where OpenUI actually works
 
-OpenUI renders the result screen; it is not just a theme wrapper
-(`src/components/citation-screen-openui.tsx`):
+OpenUI renders the result screen; it is not just a theme wrapper. The
+library spec is shared, renderer-free code
+(`src/lib/citation-openui-library.ts`, built on `@openuidev/lang-core` so
+the server can import it too); the browser injects the real React
+renderers (`src/components/citation-screen-openui.tsx`). Every feature
+below is exercised by the live screen and checked by
+`npm run verify:openui` (`scripts/verify-openui.mjs`, official parser,
+0 errors) unless noted.
 
-1. `CitationScreen` is defined with **`defineComponent`** from
-   `@openuidev/react-lang`, with a **Zod** props schema (host, score, grade,
-   source, sourceNote, categories[], checks[]).
-2. It is registered in a **`createLibrary`** library whose root component is
-   `CitationScreen`.
-3. For every audit, the app generates an **OpenUI Lang program** from the
-   checks — `root = CitationScreen("example.com", 62, "D", "real", …)` —
-   validates it with the official parser (`createParser` over
-   `library.toJSONSchema()`), and renders it through the official
-   **`<Renderer>`**. Score cards, tappable blockers and the fix plan on
-   screen are that component executing.
-4. If the program ever failed to parse/render, the same view renders
-   directly as React, so the user never gets a blank screen.
+| OpenUI feature | How it is used here | Where |
+| --- | --- | --- |
+| `defineComponent` + Zod props | Five components: `CitationScreen` (root) composing `ScoreHeader`, `CategoryCard`, `BlockerItem`, `FixPlanItem` via `.ref` child schemas | spec `citation-openui-library.ts:121-169`; renderers `citation-screen-openui.tsx:371-468` |
+| `createLibrary` + `componentGroups` | One library, root `CitationScreen`, grouped with composition notes that land in the generated prompt | `citation-openui-library.ts:171-203` |
+| `library.extend()` | The shared spec gets its React renderers by overriding each component — same schemas/descriptions the prompt and parser see | `citation-screen-openui.tsx:473-479` |
+| OpenUI Lang program, named statements | Each audit becomes a root-first program (`root = CitationScreen(header, [cat1, …], [blocker1, …], [fix1, …], …)`) so references resolve progressively | `citation-openui-library.ts:291-312` |
+| `createParser` validation | Every generated program is parsed against `library.toJSONSchema()` before rendering; parse/render failure falls back to the same views as plain React | `citation-openui-library.ts:315-331`; fallback `citation-screen-openui.tsx:325-363` |
+| Streaming `Renderer` (`isStreaming`) | The program streams into `<Renderer>` statement by statement (~35 ms apart): header first, then cards, blockers, fix plan. Instant under `prefers-reduced-motion`; `useIsStreaming()` drives `aria-busy` | `citation-screen-openui.tsx:453, 505-566` |
+| `defineFunction` — `@GradeOf(score)` | Grades are computed **inside the program**, never passed as literals; the function wraps the audit's own `gradeOf()` so they cannot drift | `citation-openui-library.ts:48-59` |
+| `action()` props + `useTriggerAction` | `ScoreHeader` buttons carry action props from the program and fire them through `useTriggerAction` | `citation-openui-library.ts:76-82`; `citation-screen-openui.tsx:384-412` |
+| Built-in steps `@OpenUrl` / `@ToAssistant` | "Open audited page" opens the audited URL (http/https only, `noopener`); "Ask about blockers" records the assistant message visibly — chat is disabled in this build, and the UI says so instead of pretending | program `citation-openui-library.ts:301`; handling `citation-screen-openui.tsx:567-586` |
+| `defineAction` — custom `@ReAudit(url)` | "Re-audit" is a library-defined action step delivered to `onAction` as `{ type: "ReAudit", params: { url } }`; the page re-runs the real server-side audit | `citation-openui-library.ts:62-69`; `src/app/page.tsx:319-324` |
+| `Renderer` `onAction` / `onError` | Host handling for every action event; non-warning render errors switch to the React fallback | `citation-screen-openui.tsx:567-592` |
+| `library.prompt()` + `generateSystemPrompt()` | The generated prompt a model would need to emit this UI, with a real example program — served at `GET /api/openui-prompt` and shown in the on-screen "For developers" box | `citation-openui-library.ts:340-355`; `src/app/api/openui-prompt/route.ts`; `citation-screen-openui.tsx:612-631` |
+| `buildMessage` / `parseMessage` | "Copy result as OpenUI message" copies a storable message (program + provenance context); the copy handler reads it back with `parseMessage` and re-parses it, reporting statements/errors | `citation-openui-library.ts:359-379`; `citation-screen-openui.tsx:539-556` |
 
-The project was bootstrapped with the OpenUI CLI (`@openuidev/cli`); the
-screen is additionally wrapped in the OpenUI Intelligent UI library's
-`ThemeProvider` (`@openuidev/intelligent-ui-library`), and
-`src/lib/library.ts` / `src/generated/spec.json` hold the scaffold's
-generated library spec. The scaffold's OpenUI Cloud chat backend is disabled
-in this build (`/api/chat` and `/api/frontend-token` return `501`), so the
-app never depends on a key; the OpenUI Lang rendering above needs none.
+**Honestly not used:** OpenUI Gateway / Cloud chat (no API key in this
+build; `/api/chat` and `/api/frontend-token` return `501`, and
+`@ToAssistant` is recorded, not sent), `Query()`/`Mutation()` tool calls
+(the audit is a plain server fetch, not a model tool), reactive
+`$variable` bindings (the "add to plan" toggle is ordinary React context
+shared across the Renderer tree), and the scaffold's Intelligent UI
+component library beyond its `ThemeProvider` shell. No AI model is called
+anywhere in the audit path.
 
 ## What you get on screen
 
@@ -133,6 +142,7 @@ Checks:
 ```bash
 npm run typecheck    # tsc --noEmit
 npm run lint         # eslint
+npm run verify:openui # official-parser checks on generated programs
 npm run build        # next build
 ```
 
@@ -140,9 +150,16 @@ npm run build        # next build
 
 - `src/app/api/audit/route.ts` — real server-side fetch + SSRF guard + HTML
   parsing → checks. Start here for the audit.
-- `src/components/citation-screen-openui.tsx` — OpenUI `defineComponent` +
-  Zod schema + library + program generation + `<Renderer>`, with the React
-  fallback view.
+- `src/lib/citation-openui-library.ts` — the shared OpenUI library spec
+  (components, `@GradeOf`, `@ReAudit`, program/prompt/message builders),
+  imported by browser, server route and verify script alike.
+- `src/components/citation-screen-openui.tsx` — React renderers injected
+  via `library.extend()`, streaming `<Renderer>`, action handling,
+  copy-as-message, developers box, React fallback view.
+- `src/app/api/openui-prompt/route.ts` — generated library prompt +
+  example program + parser validation as JSON.
+- `scripts/verify-openui.mjs` — parser/streaming/prompt/message checks
+  against the real spec (`npm run verify:openui`).
 - `src/lib/citation.ts` — shared `Result`/`Check` shape and scoring.
 - `src/app/page.tsx` — form, API call, labelled simulated fallback.
 - `src/app/globals.css` — mobile-first styles, no framework.
@@ -154,7 +171,8 @@ npm run build        # next build
 
 ## Limitations / next steps
 
-- One page per audit; no crawl, persistence, accounts or sharing links.
+- One page per audit; no crawl, persistence or accounts. Sharing is the
+  copy-as-OpenUI-message button (a storable program + context), not a link.
 - HTML parsing is dependency-free regex extraction, not a full DOM: enough
   for head metadata, headings, JSON-LD and text volume; exotic markup can
   fool it. No JavaScript execution — by design, that is the crawler view.
