@@ -1,0 +1,13 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "Citation Screen"
+abstract: "Paste a URL and get the screen an AI crawler sees: score cards, blockers and a tap-through fix plan."
+type: software
+authors:
+  - family-names: Dantas
+    given-names: Camillo
+    website: "https://camillodantas.com"
+repository-code: "https://github.com/camillodantas/citation-screen"
+license: MIT
+version: 0.1.0
+date-released: 2026-12-21
