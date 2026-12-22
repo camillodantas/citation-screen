@@ -15,7 +15,7 @@
     "verify:openui": "node --experimental-strip-types scripts/verify-openui.mjs"
   },
   "dependencies": {
-    "@langchain/core": "^1.2.5",
+    "@langchain/core": "^1.5.6",
     "@langchain/langgraph": "^1.4.9",
     "@langchain/openai": "^1.5.6",
     "@openuidev/intelligent-ui-library": "0.0.6",
