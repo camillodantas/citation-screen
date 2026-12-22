@@ -1,0 +1,16 @@
+name: Bug report
+description: Something measured wrong or broke
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Input/URL used (remove anything private), expected vs actual result.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: Output, screenshot or log that shows the problem.
